@@ -400,12 +400,9 @@ int main(int argc, char *argv[]) {
 	for( pat=0; pat < pat_number; pat++ ) {
 		/* 5.1. For each posible starting position */
 		for( start=0; start < my_size && my_begin + start + pat_length[pat] <= seq_length; start++) {
-		//AQUI (bucle del start) podeis restringir que si el patron es mayor que lo que 
-		//queda de secuencia no se trate. Añadiendo la condicion
-		//m_begin + start + pat_length[pat] <= seq_length
-		//se puede añadir la condicion al bucle o con a if que lo rompa
-		/* 5.1.1. For each pattern element */	
+			/* 5.1.1. For each pattern element */
 			for( ind=0; ind<pat_length[pat]; ind++) {
+				/* The pattern goes past the end of this piece: the next process continues */
 				if(start + ind == my_size) {
 					if(rank < nprocs-1){ 
 						dataSend[0] = pat;
@@ -427,6 +424,7 @@ int main(int argc, char *argv[]) {
 
 	
 
+	/* 5.2. Finish the candidates that the previous process could not complete */
 	if(rank > 0){
 
 		MPI_Recv(dataSend, 3, MPI_UNSIGNED_LONG, rank-1, 1, MPI_COMM_WORLD, &stat);		
@@ -448,7 +446,8 @@ int main(int argc, char *argv[]) {
 			}
 			
 
-			if(ind_R == pat_length[pat_R] ) {
+			/* Several candidates of one pattern can match: keep the first position */
+			if(ind_R == pat_length[pat_R] && start_R < pat_found[pat_R]) {
 				pat_found[pat_R] = start_R;
 			}
 
@@ -460,6 +459,7 @@ int main(int argc, char *argv[]) {
 	}
 
 	
+	/* Tell the next process that there are no more candidates */
 	if(rank!=nprocs-1){
 		dataSend[0] = -1;
 		dataSend[1] = -1;
@@ -467,6 +467,7 @@ int main(int argc, char *argv[]) {
 		MPI_Send(dataSend,3,MPI_UNSIGNED_LONG,rank+1,1,MPI_COMM_WORLD);
 	}
 
+	/* 6. The smallest position among all the processes is the first match */
 	MPI_Reduce(pat_found,pat_found_Rcv,pat,MPI_UNSIGNED_LONG,MPI_MIN,0,MPI_COMM_WORLD);
 
 
