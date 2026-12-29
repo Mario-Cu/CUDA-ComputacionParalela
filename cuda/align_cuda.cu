@@ -53,38 +53,24 @@ double cp_Wtime(){
  */
 /* ADD KERNELS AND OTHER FUNCTIONS HERE */
 
-/**
-__global__ void kerPatMatches(int *d_pat_matches,int pat_number, unsigned long *d_pat_found){
-	unsigned long tidg = blockIdx.x * blockDim.x + threadIdx.x;
-	if(tidg<pat_number){
-		if(d_pat_found[tidg] != NOT_FOUND){
-			atomicAdd(d_pat_matches,1);
-		}
-	}
-}
-*/
-
 __global__ void reduceMatches(int *d_reduce_matches, int *seq_matches, int seq_length){
 
 	extern __shared__ int sdata2[];
 
-	unsigned long blocksize = blockDim.x * blockDim.y;
 	unsigned long tidb = threadIdx.x;
 	unsigned long tidg = blockIdx.x *blockDim.x + threadIdx.x;
 
-	if(tidg>=seq_length){
-		sdata2[tidb] =  0;
-	}
-	sdata2[tidb] = seq_matches[tidg];
+	/* The last block can go past the end of the sequence */
+	sdata2[tidb] = (tidg < seq_length) ? seq_matches[tidg] : 0;
 	
 	__syncthreads();
 
 	for(unsigned long s = blockDim.x/2; s > 0; s >>= 1) {
 		if (tidb < s) {
 			sdata2[tidb] += sdata2[tidb+s];
-			__syncthreads();
 		}
-		
+		/* Every thread of the block must reach the barrier */
+		__syncthreads();
 	}
 	
 	if(tidb == 0){
@@ -92,8 +78,6 @@ __global__ void reduceMatches(int *d_reduce_matches, int *seq_matches, int seq_l
 		
 	}
 }
-
-
 
 
 __global__ void reduceFound(unsigned long *vector_d, unsigned long *reduce_d, int n) {
@@ -114,8 +98,6 @@ __global__ void reduceFound(unsigned long *vector_d, unsigned long *reduce_d, in
         reduce_d[blockIdx.x] = sdata[0];
     }
 }
-
-
 
 
 __global__ void increment_matches(int pat_number, unsigned long *d_pat_found, unsigned long *d_pat_length, int *d_seq_matches ) {
@@ -240,7 +222,6 @@ void show_usage( char *program_name ) {
 	fprintf(stderr,"<seq_length> <prob_G> <prob_C> <prob_A> <pat_rng_num> <pat_rng_length_mean> <pat_rng_length_dev> <pat_samples_num> <pat_samp_length_mean> <pat_samp_length_dev> <pat_samp_loc_mean> <pat_samp_loc_dev> <pat_samp_mix:B[efore]|A[fter]|M[ixed]> <long_seed>\n");
 	fprintf(stderr,"\n");
 }
-
 
 
 /*
@@ -478,8 +459,7 @@ int main(int argc, char *argv[]) {
 	unsigned long random_local = random;
 	createSeq<<<grid, block>>>(random_local, prob_G, prob_C, prob_A, seq_length, d_sequence);
 	CUDA_CHECK_KERNEL();
-	
-		
+
 
 #ifdef DEBUG
 	/* DEBUG: Print sequence and patterns */
@@ -529,26 +509,6 @@ int main(int argc, char *argv[]) {
 	CUDA_CHECK_KERNEL();
 				
 
-/**
-	int *h_pat_matches = (int *) malloc (sizeof(int));
-	h_pat_matches[0] = 0;
-	int *d_pat_matches;
-	CUDA_CHECK_FUNCTION(cudaMalloc((void**)&d_pat_matches, sizeof(int)));
-	CUDA_CHECK_FUNCTION(cudaMemcpy(d_pat_matches,h_pat_matches, sizeof(int), cudaMemcpyHostToDevice));
-
-	kerPatMatches<<<grid,block>>>(d_pat_matches,pat_number, d_pat_found);
-	CUDA_CHECK_KERNEL();
-	CUDA_CHECK_FUNCTION(cudaMemcpy(h_pat_matches, d_pat_matches, sizeof(int), cudaMemcpyDeviceToHost));
-	CUDA_CHECK_FUNCTION(cudaMemcpy(pat_found, d_pat_found, sizeof(unsigned long) * pat_number, cudaMemcpyDeviceToHost));
-
-	pat_matches = h_pat_matches[0];
-
-*/
-
-
-
-
-
 	unsigned long checksum_found = 0;
 	unsigned long *h_reduce_checksum_found = (unsigned long *) malloc(nBlock2 * sizeof(unsigned long));
 	memset(h_reduce_checksum_found,0,sizeof(unsigned long) * nBlock2);
@@ -563,23 +523,6 @@ int main(int argc, char *argv[]) {
 
 	for(int i = 1; i < nBlock2; i++) {h_reduce_checksum_found[0] += h_reduce_checksum_found[i]; }
 	checksum_found = h_reduce_checksum_found[0] % CHECKSUM_MAX;
-
-	int k = 1;
-	// Unrolling by a factor of 8
-	for(; k + 7 < nBlock2; k += 8) {
-		h_reduce_checksum_found[0] += h_reduce_checksum_found[k] 
-							+ h_reduce_checksum_found[k + 1]
-							+ h_reduce_checksum_found[k + 2]
-							+ h_reduce_checksum_found[k + 3]
-							+ h_reduce_checksum_found[k + 4]
-							+ h_reduce_checksum_found[k + 5]
-							+ h_reduce_checksum_found[k + 6]
-							+ h_reduce_checksum_found[k + 7];
-	}
-	// Handle the remaining elements
-	for(; k < nBlock2; k++) {
-		h_reduce_checksum_found[0] += h_reduce_checksum_found[k];
-	}
 
 	CUDA_CHECK_FUNCTION(cudaMemcpy(pat_found, d_pat_found, sizeof(unsigned long)*pat_number, cudaMemcpyDeviceToHost));
 
