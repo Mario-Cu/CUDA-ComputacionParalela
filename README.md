@@ -34,7 +34,7 @@ It prints these as checksums, so two versions can be compared at a glance.
 
 Two inputs, because they behave very differently:
 
-- **Patterns that are not there.** Everybody has to look at everything, so the work splits evenly. OpenMP gets very close to the ideal: 3.9× with 4 threads. MPI stalls between 3 and 4 processes on this machine, although its best run with 4 reached 3.0×.
+- **Patterns that are not there.** Every position has to be tried, so the work splits evenly. OpenMP gets very close to the ideal: 3.9× with 4 threads. MPI stalls between 3 and 4 processes on this machine, although its best run with 4 reached 3.0×.
 - **Patterns that are there.** The search can stop at the first match, but only for whoever finds it. In MPI the other processes keep scanning their own piece, so two processes are only 1.2× faster than one. In OpenMP each thread gets the same number of patterns, but not the same amount of scanning.
 
 | Seconds, median of 7 runs | Patterns not there | Patterns there |
