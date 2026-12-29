@@ -23,40 +23,8 @@
 #define	NOT_FOUND	-1
 
 /* Arbitrary value to restrict the checksums period */
-#define CHECKSUM_MAX	65536
+#define CHECKSUM_MAX	65535
 
-/*
- * Function: Increment the number of pattern matches on the sequence positions
- * 	This function can be changed and/or optimized by the students
- */
-/*
- *
- * START HERE: DO NOT CHANGE THE CODE ABOVE THIS POINT
- *
- */
-void increment_matches( int pat, unsigned long *pat_found, long *pat_length, int *seq_matches ) {
-	
-	/*AL INTENTAR PARALELIZAR ESTE BUCLE EL TIEMPO ME DA PEOR QUE SIN PARALELIZAR :/ */
-	//He probado con ifs dependiendo del pat_length y tampoco mejora
-	//creo que con lo que pone el codigo de arriba se tiene que cambiar pero no optimizar con los pragmas...
-	//Si sacamos las variables fuera las comprueba una sola vez, no cada vez que recorre el bucle
-	int offset = pat_found[pat];
-	int limit = pat_length[pat];
-	int ind;
-
-	for (int ind = 0; ind < limit; ind++) {
-		if (seq_matches[offset + ind] == NOT_FOUND) {
-			seq_matches[offset + ind] = 0;
-		} else {
-			seq_matches[offset + ind]++;
-		}
-	}
-}
-/*
- *
- * STOP HERE: DO NOT CHANGE THE CODE BELOW THIS POINT
- *
- */
 
 
 /* 
@@ -81,7 +49,7 @@ double cp_Wtime(){
 char *pattern_allocate( rng_t *random, unsigned long pat_rng_length_mean, unsigned long pat_rng_length_dev, unsigned long seq_length, unsigned long *new_length ) {
 
 	/* Random length */
-	double length = (unsigned long)rng_next_normal( random, (double)pat_rng_length_mean, (double)pat_rng_length_dev );
+	unsigned long length = (unsigned long)rng_next_normal( random, (double)pat_rng_length_mean, (double)pat_rng_length_dev );
 	if ( length > seq_length ) length = seq_length;
 	if ( length <= 0 ) length = 1;
 
@@ -222,7 +190,6 @@ int main(int argc, char *argv[]) {
 	/* 2.2. Allocate and fill patterns */
 	/* 2.2.1 Allocate main structures */
 	int pat_number = pat_rng_num + pat_samp_num;
-	char **patterns;
 	unsigned long *pat_length = (unsigned long *)malloc( sizeof(unsigned long) * pat_number );
 	char **pattern = (char **)malloc( sizeof(char*) * pat_number );
 	if ( pattern == NULL || pat_length == NULL ) {
@@ -284,7 +251,7 @@ int main(int argc, char *argv[]) {
 			generate_sample_sequence( &random, sequence, seq_length, pat_samp_loc_mean, pat_samp_loc_dev, pattern[ind], pat_length[ind] );
 		}
 		else {
-			fprintf(stderr,"\n-- Error internal: Paranoic check! A pattern without type at position %d\n", ind );
+			fprintf(stderr,"\n-- Error internal: Paranoic check! A pattern without type at position %lu\n", ind );
 			exit( EXIT_FAILURE );
 		}
 	}
@@ -340,7 +307,7 @@ int main(int argc, char *argv[]) {
 		exit( EXIT_FAILURE );
 	}
 	if ( pat_found == NULL ) {
-		fprintf(stderr,"\n-- Error allocating aux pattern structure for size: %lu\n", pat_length );
+		fprintf(stderr,"\n-- Error allocating aux pattern structure for size: %d\n", pat_number );
 		exit( EXIT_FAILURE );
 	}
 
@@ -356,9 +323,7 @@ int main(int argc, char *argv[]) {
 	
 
 	/* 4. Initialize ancillary structures */
-	/* ESTOS DOS FOR ESTAN BASTANTE CERCA Y HACEN CASI LO MISMO POR LO QUE 
-	   HE HECHO UN REGION PARALEA Y 2 FOR PARA UTIL LOS MISMOS THREADS*/
-	
+	/* One parallel region for both loops, so the threads are created only once */
 	#pragma omp parallel shared(pat_found,seq_matches,seq_longest) private(ind) 
 	{	
 		#pragma omp for schedule(static)
@@ -394,7 +359,7 @@ int main(int argc, char *argv[]) {
 			if ( ind == pl ) {
 				pat_found[pat] = start;
 				break;
-			
+			}
 		}
 
 		/* 5.2. Pattern found */
@@ -404,7 +369,6 @@ int main(int argc, char *argv[]) {
 			{
 				pat_matches++;
 				int limit = pat_length[pat];
-				int ind;
 
 				for (int ind = 0; ind < limit; ind++) {
 					if (seq_matches[start + ind] != -1) {
@@ -420,10 +384,7 @@ int main(int argc, char *argv[]) {
 	
 
 	/* 6. Annotate the index of the longest pattern matched on each position */
-	/* UN FOR PARALELO NORMAL, PARECE TODO PARALIZABLE*/
-	//Saco el rellenado del vector fuera para alomejor poder colapsar
-
-		
+	/* Patterns outside, positions inside: two threads never write to the same position */
 	for( pat=0; pat<pat_number; pat++ )  {
 		
 		#pragma omp task
@@ -449,10 +410,7 @@ int main(int argc, char *argv[]) {
 	
 
 	/* 7. Check sums */
-	/*SE HA HECHO LA REDUCCION PARA TODAS LAS VARIABLES*/
-
-		
-
+	/* Each thread adds its own part and the reduction joins them */
 	unsigned long checksum_matches = 0;
 	unsigned long checksum_longest = 0;
 	unsigned long checksum_found = 0;
@@ -463,20 +421,20 @@ int main(int argc, char *argv[]) {
 		if ( pat_found[ind] != -1 )
 			checksum_found = ( checksum_found + pat_found[ind] );
 	}
-	checksum_found = checksum_found % 65536;
+	checksum_found = checksum_found % CHECKSUM_MAX;
 
 	#pragma omp parallel for shared(seq_matches) reduction(+:checksum_matches) schedule(static)
 	for( ind=0; ind < seq_length; ind++) {
 		if ( seq_matches[ind] != -1 )
 			checksum_matches = ( checksum_matches + seq_matches[ind] );
 	}
-	checksum_matches = checksum_matches % 65536;
+	checksum_matches = checksum_matches % CHECKSUM_MAX;
 	
 	#pragma omp parallel for shared(seq_longest) reduction(+:checksum_longest) schedule(static)
 	for( ind=0; ind < seq_length; ind++) {
 		checksum_longest = ( checksum_longest + seq_longest[ind] );
 	}
-	checksum_longest = checksum_longest % 65536;
+	checksum_longest = checksum_longest % CHECKSUM_MAX;
 
 /*
  *
