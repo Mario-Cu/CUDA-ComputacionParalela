@@ -1,0 +1,22 @@
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install Open MPI
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends openmpi-bin libopenmpi-dev
+      - name: Compare OpenMP and MPI with the sequential version
+        run: make test
